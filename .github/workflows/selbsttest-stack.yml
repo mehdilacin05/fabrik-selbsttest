@@ -1,0 +1,59 @@
+name: selbsttest-stack
+# Nur im Kit-Selbsttest, keine Vorlage: Staging-Stack (compose.staging.yml wörtlich) als Ganzes und die
+# Live-Rechte-Probe vor jedem Merge. Vorbild: supabase self-host-tests-smoke.yml.
+on:
+  pull_request:
+permissions: {}
+concurrency:
+  group: selbsttest-stack-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  staging-stack:
+    runs-on: ${{ vars.SERVER_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      APP: fabrik-selbsttest
+      APP_SCHEMA: selbsttest
+      REPO: ${{ github.repository }}
+      APP_HOST: app.selbsttest.invalid
+      SUPABASE_HOST: api.selbsttest.invalid
+      SUPABASE_URL: http://gateway:8000 # auf dem Server die öffentliche Adresse; hier der Eingang im Stack
+      DC: docker compose -f compose.staging.yml -f compose.selbsttest.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image bauen (Tag staging nur lokal)
+        run: docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "ghcr.io/$REPO:staging" .
+      - name: Staging-Stack starten (Schlüssel, Rollen, Login, Daten-API, Eingang, App mit migrate.sh)
+        run: |
+          docker network create public
+          $DC up -d app
+      - name: App gesund (Migration als <schema>_migrate, Sicherung nach /backup, /health über die Daten-API)
+        run: |
+          s=fehlt
+          for _ in $(seq 120); do
+            id=$($DC ps -q app)
+            s=$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null || echo fehlt)
+            [ "$s" = healthy ] && break
+            sleep 2
+          done
+          $DC ps -a
+          $DC logs --no-color app db rest | tail -n 120
+          [ "$s" = healthy ] || { echo "::error::App im Staging-Stack nicht gesund ($s)"; exit 1; }
+          $DC exec -T app ls /backup | grep -q "^$APP_SCHEMA-.*\.dump$" || { echo "::error::keine Sicherung in /backup"; exit 1; }
+          $DC exec -T app node -e "fetch('http://127.0.0.1:3000/health').then(r=>r.json()).then(j=>{console.log(j);process.exit(j.revision===process.argv[1]?0:1)})" "$GITHUB_SHA"
+
+  live-probe:
+    runs-on: ${{ vars.SERVER_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Live-Einrichtung gegen das Image der Server-Supabase, zweite App daneben (Rechte, Rückweg)
+        run: bash scripts/live_einrichten_probe.sh scripts/live_einrichten.py
