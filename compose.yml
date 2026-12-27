@@ -1,0 +1,58 @@
+name: "${APP:?APP fehlt}"
+
+services:
+  app:
+    image: "ghcr.io/${REPO:?REPO fehlt}:${IMAGE_TAG:-prod}"
+    environment:
+      APP_ENV: prod
+      APP_SCHEMA: "${APP_SCHEMA:?APP_SCHEMA fehlt}"
+      SUPABASE_URL: "${SUPABASE_URL:?SUPABASE_URL fehlt}"
+      SUPABASE_PUBLISHABLE_KEY: "${SUPABASE_PUBLISHABLE_KEY:?SUPABASE_PUBLISHABLE_KEY fehlt}"
+      MIGRATE_DATABASE_URL: "${MIGRATE_DATABASE_URL:?MIGRATE_DATABASE_URL fehlt (eigener Nutzer <app>_migrate)}"
+    volumes:
+      - "backup:/backup"
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+      - "com.centurylinklabs.watchtower.scope=${APP}"
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETZ:-public}"
+      - "traefik.http.routers.${APP}.rule=Host(`${APP_HOST:?APP_HOST fehlt}`) && !Method(`TRACE`)"
+      - "traefik.http.routers.${APP}.middlewares=${APP}-sicher"
+      - "traefik.http.middlewares.${APP}-sicher.headers.stsSeconds=31536000"
+      - "traefik.http.middlewares.${APP}-sicher.headers.stsIncludeSubdomains=false"
+      - "traefik.http.routers.${APP}.entrypoints=${TRAEFIK_EINGANG:-websecure}"
+      - "traefik.http.routers.${APP}.tls=true"
+      - "traefik.http.routers.${APP}.tls.certresolver=${TRAEFIK_ZERTIFIKAT:-mytlschallenge}"
+      - "traefik.http.services.${APP}.loadbalancer.server.port=3000"
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 768M }
+    restart: unless-stopped
+    networks: [traefik, supabase]
+
+  nachzieher:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_SCOPE: "${APP}"
+      WATCHTOWER_POLL_INTERVAL: "60"
+      WATCHTOWER_CLEANUP: "true"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    labels:
+      - "com.centurylinklabs.watchtower.scope=${APP}"
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+volumes:
+  backup:
+
+networks:
+  traefik:
+    name: "${TRAEFIK_NETZ:-public}"
+    external: true
+  supabase:
+    name: "${SUPABASE_NETZ:-supabase_default}"
+    external: true
