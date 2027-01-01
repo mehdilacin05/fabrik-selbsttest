@@ -1,0 +1,5 @@
+# Nur Kit-Selbsttest: Werte, die auf dem Server aus Portainer kommen. compose.staging.yml bleibt wörtlich.
+services:
+  app:
+    environment:
+      APP_NAME: fabrik-selbsttest
