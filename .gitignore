@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+playwright-report/
+test-results/
+blob-report/
+e2e-ergebnis.json
+wackelnde-tests.txt
+.env*
+!.env.example
+.ae/
+.worktrees/
+supabase/.temp/
+supabase/.branches/
